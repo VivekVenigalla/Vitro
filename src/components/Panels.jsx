@@ -128,7 +128,7 @@ export function RoutinesPanel() {
               : r.carried
                 ? 'Carried over'
                 : r.due > now
-                  ? 'On screen early'
+                  ? `On screen · reminder ${whenLabel(r.due, now)}`
                   : 'Due now'
             return (
               <li key={t.id} style={{ '--h': hue[t.categoryId] ?? 250 }}>

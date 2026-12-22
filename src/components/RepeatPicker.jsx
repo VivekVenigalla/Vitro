@@ -61,7 +61,9 @@ export default function RepeatPicker({ value, onChange, compact = false, showHin
     hint =
       prev != null && sameDay(prev, now)
         ? `Today’s is already due, so it shows up now · then ${whenLabel(next, now)}`
-        : `Shows up ${whenLabel(next, now)}`
+        : sameDay(next, now)
+          ? `Shows up now · reminder ${whenLabel(next, now)}`
+          : `Shows up ${whenLabel(next, now)}`
   }
 
   return (

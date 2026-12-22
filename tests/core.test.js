@@ -345,16 +345,24 @@ describe('routines', () => {
     S().hydrate({ tasks: {}, categories: null })
   })
 
-  it('a routine added before its time waits, then appears with a notification event', () => {
+  it('a routine added before its time today shows up now and reminds at its time', () => {
     const id = S().addTask({ title: 'LeetCode', categoryId: 'school', repeat: daily })
-    expect(S().tasks[id].status).toBe('scheduled')
-    expect(S().toast.text).toContain('Today 6:00 PM')
-    expect(S().runSchedule(at(2026, 11, 16, 17, 59))).toEqual([])
-    const ev = S().runSchedule(at(2026, 11, 16, 18, 0))
-    expect(ev).toEqual([{ id, kind: 'due', late: false }])
     expect(S().tasks[id].status).toBe('active')
+    expect(S().tasks[id].routine.pending).toBe(true)
+    expect(S().toast.text).toContain('reminder Today 6:00 PM')
+    expect(S().runSchedule(at(2026, 11, 16, 17, 59))).toEqual([])
+    expect(S().runSchedule(at(2026, 11, 16, 18, 0))).toEqual([{ id, kind: 'due', late: false }])
     expect(S().tasks[id].routine.fresh).toBe(true)
     expect(S().runSchedule(at(2026, 11, 16, 18, 1))).toEqual([]) // only once
+  })
+  it('a routine with nothing today waits for its next day, then appears with a notification event', () => {
+    // 2026-11-21 is a Saturday
+    vi.setSystemTime(at(2026, 11, 21, 9))
+    const id = S().addTask({ title: 'Standup notes', repeat: { days: [1, 2, 3, 4, 5], part: 'morning', time: null } })
+    expect(S().tasks[id].status).toBe('scheduled')
+    expect(S().toast.text).toContain('shows up Mon 8:00 AM')
+    expect(S().runSchedule(at(2026, 11, 23, 8, 0))).toEqual([{ id, kind: 'due', late: false }])
+    expect(S().tasks[id].status).toBe('active')
   })
   it('a routine added after today\'s time is due right away', () => {
     vi.setSystemTime(at(2026, 11, 16, 20))
@@ -413,12 +421,19 @@ describe('routines', () => {
     expect(S().tasks[id].routine.streak).toBe(1)
   })
   it('do-now brings a waiting routine out early and it counts for that occurrence', () => {
+    vi.setSystemTime(at(2026, 11, 16, 20))
     const id = S().addTask({ title: 'LeetCode', repeat: daily })
+    S().resolve(id, 'done') // today's done; next is tomorrow 6 PM
+    vi.setSystemTime(at(2026, 11, 17, 9))
+    S().runSchedule(at(2026, 11, 17, 9))
+    expect(S().tasks[id].status).toBe('scheduled')
     S().doNow(id)
     expect(S().tasks[id].status).toBe('active')
-    expect(S().runSchedule(at(2026, 11, 16, 18, 1))).toEqual([]) // not treated as missed
+    expect(S().runSchedule(at(2026, 11, 17, 18, 1))).toEqual([{ id, kind: 'due', late: false }]) // a reminder, not a miss
+    expect(S().tasks[id].routine.carried).toBe(false)
     S().resolve(id, 'done')
-    expect(S().tasks[id].routine.due).toBe(at(2026, 11, 17, 18))
+    expect(S().tasks[id].routine.due).toBe(at(2026, 11, 18, 18))
+    expect(S().tasks[id].routine.streak).toBe(2)
   })
   it('turning repeat off makes it a normal task again; clearing the log keeps routines', () => {
     const id = S().addTask({ title: 'LeetCode', repeat: daily })

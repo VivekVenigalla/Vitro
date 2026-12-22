@@ -100,18 +100,20 @@ const freshTimer = () => ({ elapsedMs: 0, startedAt: null, notified: false })
 const resetSteps = (subtasks) => subtasks.map((x) => ({ ...x, status: 'todo' }))
 
 /**
- * Give a task a repeat rule. If today's occurrence has already come it is due
- * now; otherwise it waits (status 'scheduled') until the next one.
+ * Give a task a repeat rule. A new routine is on screen right away when today
+ * has an occurrence (already due, or later today with a reminder at its time);
+ * otherwise it waits (status 'scheduled') until its next day comes.
  */
 function startRoutine(t, repeat, parts, now) {
   const prev = prevOccurrence(repeat, now, parts)
+  const next = nextOccurrence(repeat, now, parts)
   const dueToday = prev != null && sameDay(prev, now)
-  const due = dueToday ? prev : nextOccurrence(repeat, now, parts)
+  const laterToday = !dueToday && next != null && sameDay(next, now)
   return {
     ...t,
     repeat,
-    status: dueToday ? 'active' : 'scheduled',
-    routine: { due, streak: 0, best: 0, carried: false, fresh: false, lastDoneAt: null },
+    status: dueToday || laterToday ? 'active' : 'scheduled',
+    routine: { due: dueToday ? prev : next, streak: 0, best: 0, carried: false, fresh: false, pending: laterToday, lastDoneAt: null },
   }
 }
 
@@ -138,6 +140,7 @@ export function sanitize(data) {
             best: Math.max(0, Math.floor(Number(r.best) || 0)),
             carried: !!r.carried,
             fresh: !!r.fresh,
+            pending: !!r.pending,
             lastDoneAt: Number.isFinite(r.lastDoneAt) ? r.lastDoneAt : null,
           }
         : null
@@ -264,7 +267,9 @@ export const useStore = create((set, get) => ({
     const patch = {}
     if (rule) {
       t = startRoutine(t, rule, s.settings.partTimes, Date.now())
-      if (t.status === 'scheduled') patch.toast = { id: uid(), text: `Routine set · ${clean} · ${whenLabel(t.routine.due)}`, snapshot: null }
+      const when = whenLabel(t.routine.due)
+      if (t.status === 'scheduled') patch.toast = { id: uid(), text: `Routine set · ${clean} · shows up ${when}`, snapshot: null }
+      else if (t.routine.pending) patch.toast = { id: uid(), text: `Routine set · ${clean} · reminder ${when}`, snapshot: null }
     }
     set({ tasks: { ...s.tasks, [t.id]: t }, ...patch })
     return t.id
@@ -363,10 +368,12 @@ export const useStore = create((set, get) => ({
     const owedToday = prev != null && sameDay(prev, now) && !(old.lastDoneAt >= prev)
     const next = { ...t, repeat: rule }
     if (t.status === 'scheduled' && !owedToday) {
-      next.routine = { ...old, due: nextOccurrence(rule, now, parts), carried: false, fresh: false }
+      next.routine = { ...old, due: nextOccurrence(rule, now, parts), carried: false, fresh: false, pending: false }
     } else {
-      // Visible now (or owed today): it stays on screen for the occurrence it stands for.
-      next.routine = { ...old, due: owedToday ? prev : nextOccurrence(rule, now, parts), carried: false, fresh: false }
+      // Visible now (or owed today): it stays on screen for the occurrence it
+      // stands for, with a reminder at that time when it's still ahead.
+      const due = owedToday ? prev : nextOccurrence(rule, now, parts)
+      next.routine = { ...old, due, carried: false, fresh: false, pending: due > now }
       if (t.status === 'scheduled') Object.assign(next, { status: 'active', slot: nextSlot(s.tasks, id) })
     }
     set({ tasks: { ...s.tasks, [id]: next } })
@@ -377,7 +384,10 @@ export const useStore = create((set, get) => ({
     const t = s.tasks[id]
     if (!t || t.status !== 'scheduled') return
     set({
-      tasks: { ...s.tasks, [id]: { ...t, status: 'active', slot: nextSlot(s.tasks, id), routine: { ...t.routine, fresh: false } } },
+      tasks: {
+        ...s.tasks,
+        [id]: { ...t, status: 'active', slot: nextSlot(s.tasks, id), routine: { ...t.routine, fresh: false, pending: t.routine.due > Date.now() } },
+      },
       view: s.view === 'all' || s.view === t.categoryId ? s.view : t.categoryId,
       panel: null,
     })
@@ -419,15 +429,20 @@ export const useStore = create((set, get) => ({
           slot: nextSlot(tasks, t.id),
           timer: freshTimer(),
           subtasks: resetSteps(t.subtasks),
-          routine: { ...r, due: latest, carried: missed, fresh: true, streak: missed ? 0 : r.streak },
+          routine: { ...r, due: latest, carried: missed, fresh: true, pending: false, streak: missed ? 0 : r.streak },
         }
         events.push({ id: t.id, kind: missed ? 'carried' : 'due', late: now - latest > LATE_MS })
+      } else if (t.status === 'active' && r.pending && now >= r.due && now < (nextOccurrence(t.repeat, r.due, parts) ?? Infinity)) {
+        // Already on screen early: its time has come, so remind.
+        tasks = tasks || { ...s.tasks }
+        tasks[t.id] = { ...t, routine: { ...r, pending: false, fresh: true } }
+        events.push({ id: t.id, kind: 'due', late: now - r.due > LATE_MS })
       } else if (t.status === 'active') {
         const nx = nextOccurrence(t.repeat, r.due, parts)
         if (nx != null && now >= nx) {
           const latest = prevOccurrence(t.repeat, now, parts) ?? nx
           tasks = tasks || { ...s.tasks }
-          tasks[t.id] = { ...t, routine: { ...r, due: latest, carried: true, fresh: true, streak: 0 } }
+          tasks[t.id] = { ...t, routine: { ...r, due: latest, carried: true, fresh: true, pending: false, streak: 0 } }
           events.push({ id: t.id, kind: 'carried', late: now - latest > LATE_MS })
         }
       }
@@ -665,7 +680,7 @@ function resolveRoutine(s, t, outcome, now, snapshot, set) {
     status: 'scheduled',
     timer: freshTimer(),
     subtasks: resetSteps(t.subtasks),
-    routine: { ...r, due, streak, best: Math.max(r.best || 0, streak), carried: false, fresh: false, lastDoneAt: done ? now : r.lastDoneAt },
+    routine: { ...r, due, streak, best: Math.max(r.best || 0, streak), carried: false, fresh: false, pending: false, lastDoneAt: done ? now : r.lastDoneAt },
   }
   const text = done
     ? `Done · ${t.title}${streak > 1 ? ` · ${streak} in a row` : ''}`

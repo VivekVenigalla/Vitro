@@ -109,7 +109,7 @@ export default function Editor({ task }) {
           {task.routine.best > 0 && <span>Best {Math.max(task.routine.best, task.routine.streak)}</span>}
           <span className="flex-1" />
           <span className={task.routine.carried ? 'meta-warn' : ''}>
-            {waiting ? `Next ${whenLabel(task.routine.due)}` : task.routine.carried ? 'Carried over' : task.routine.due > Date.now() ? `Early · counts for ${whenLabel(task.routine.due)}` : 'Due now'}
+            {waiting ? `Next ${whenLabel(task.routine.due)}` : task.routine.carried ? 'Carried over' : task.routine.due > Date.now() ? `Reminder ${whenLabel(task.routine.due)}` : 'Due now'}
           </span>
         </div>
       )}

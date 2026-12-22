@@ -18,6 +18,7 @@ const SHADOW = {
   orb: '0px 30px 70px -14px rgba(0,0,0,0.55), 0px 6px 16px 0px rgba(0,0,0,0.22)',
 }
 const PRIORITY_LABEL = ['Low', 'Normal', 'Urgent']
+const clockOf = (ts) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 const TUCK = 0.22 // scale of a card tucked into its category bubble
 
 /**
@@ -441,13 +442,15 @@ export default function TaskBody({ task, order, vp, home: homeProp, hidden, cat,
                 {routine && (
                   <span className={`routine-tag ${fresh ? 'is-fresh' : ''}`} title={`Routine · ${task.repeat.time ? 'exact time' : PART_LABEL[task.repeat.part]}${routine.streak ? ` · ${routine.streak} in a row` : ''}`}>
                     <RepeatIcon size={11} />
-                    {routine.streak > 0 ? (
+                    {routine.streak > 0 && !routine.pending ? (
                       <>
                         <Flame size={9} />
                         {routine.streak}
                       </>
                     ) : fresh ? (
                       'Due'
+                    ) : routine.pending ? (
+                      clockOf(routine.due)
                     ) : null}
                   </span>
                 )}
